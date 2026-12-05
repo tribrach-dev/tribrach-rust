@@ -1,0 +1,7 @@
+/target
+Cargo.lock.bak
+.lake/
+*.llbc
+tests/fixtures/*/Cargo.lock
+tests/fixtures/*/target
+examples/counter/tribrach.refresh.json

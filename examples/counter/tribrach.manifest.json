@@ -1,0 +1,7 @@
+{"package": "counter-rs",
+ "links":
+ [{"symbol": "counter_rs::counter_step",
+   "stamp": "c5f9ea973150248a",
+   "owner": "tribrach.rust",
+   "lean": "Counter.counterStep"}],
+ "format": "tribrach.manifest.v1"}

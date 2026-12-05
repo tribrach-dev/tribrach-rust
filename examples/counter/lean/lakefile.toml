@@ -1,0 +1,29 @@
+name = "counter-rs-proof"
+defaultTargets = ["CounterRs", "Proof", "Export"]
+
+# Aeneas's Lean library, at the release in AENEAS_RELEASE (its binaries made
+# CounterRs.lean). It pins the same Lean as Tribrach core.
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+rev = "bdd300bddcc9704c6c46273d38478ed30af1c5f3"
+subDir = "backends/lean"
+
+# The counter model from Tribrach core's examples (brings Tribrach itself).
+[[require]]
+name = "counter"
+git = "https://github.com/tribrach-dev/tribrach"
+rev = "87aeb822308ade999138df3cfb6e386b508a20f1"
+subDir = "examples/counter"
+
+# Generated from ../src/lib.rs by `tribrach-rust aeneas`; never edit.
+[[lean_lib]]
+name = "CounterRs"
+
+# counter_step equals Counter.counterStep.
+[[lean_lib]]
+name = "Proof"
+
+# Writes ../tribrach.manifest.json (see #tribrach_export).
+[[lean_lib]]
+name = "Export"

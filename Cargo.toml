@@ -1,0 +1,18 @@
+[package]
+name = "tribrach-rust"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Rust instrument for Tribrach: links, drift, replay and Aeneas proofs"
+repository = "https://github.com/tribrach-dev/tribrach-rust"
+publish = false
+
+[lib]
+name = "tribrach_rust"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[workspace]
+members = [".", "examples/counter"]

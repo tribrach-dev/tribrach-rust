@@ -1,0 +1,8 @@
+# Negative fixture for `tribrach-rust aeneas`: CI expects TRR0301.
+[package]
+name = "untranslatable"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]

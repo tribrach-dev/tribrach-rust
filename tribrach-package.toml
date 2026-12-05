@@ -1,0 +1,6 @@
+name = "tribrach-rust"
+kind = "instrument"
+formats = { manifest = "1", vectors = "1" }
+provides = ["link", "drift", "replay", "proof"]
+owns-links = ["tribrach.rust"]
+diagnostics = "TRR"
