@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Format, lint and test (core conformance included)
+        run: |
+          cargo fmt --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+      - name: Conformance cases match core at CORE_REV
+        run: |
+          git clone -q --filter=blob:none https://github.com/tribrach-dev/tribrach "$RUNNER_TEMP/core"
+          git -C "$RUNNER_TEMP/core" checkout -q "$(cat conformance/CORE_REV)"
+          for f in annotations drift replay; do
+            diff -u "$RUNNER_TEMP/core/tests/conformance/$f.json" "conformance/$f.json" \
+              || { echo "TRR0001 conformance/$f.json differs from core at CORE_REV; fix: copy it from core and update CORE_REV"; exit 1; }
+          done
+      - name: Example links and stamps
+        run: |
+          cargo run -q --bin tribrach-rust -- check --crate examples/counter
+          cargo run -q --bin tribrach-rust -- stamp -n --crate examples/counter
+
+  aeneas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Charon + Aeneas (release in AENEAS_RELEASE)
+        run: |
+          mkdir -p "$RUNNER_TEMP/aeneas"
+          curl -sSfL "https://github.com/AeneasVerif/aeneas/releases/download/$(cat AENEAS_RELEASE)/aeneas-linux-x86_64.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP/aeneas"
+          echo "$RUNNER_TEMP/aeneas" >> "$GITHUB_PATH"
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNNER_TEMP/aeneas/rust-toolchain")
+          rustup toolchain install "$channel" --profile minimal -c rustc-dev,llvm-tools,rust-src
+      - name: Generated Lean is current and has no axioms
+        run: cargo run -q --bin tribrach-rust -- aeneas --crate examples/counter --lean examples/counter/lean/CounterRs.lean
+      - name: Untranslatable code is refused (expected failure)
+        run: |
+          set +e
+          out=$(cargo run -q --bin tribrach-rust -- aeneas --crate tests/fixtures/untranslatable --lean "$RUNNER_TEMP/none.lean")
+          code=$?
+          set -e
+          echo "$out"
+          test "$code" = 1 && echo "$out" | grep -q TRR0301 \
+            || { echo "expected exit 1 with TRR0301, got $code"; exit 1; }
+
+  proof:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/counter/lean
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install elan
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Fetch dependencies (Mathlib from its cache)
+        run: lake exe cache get
+      - name: One Lean for Aeneas, Tribrach and the proofs
+        run: |
+          for f in .lake/packages/aeneas/backends/lean/lean-toolchain .lake/packages/counter/lean-toolchain; do
+            [ "$(cat lean-toolchain)" = "$(cat "$f")" ] || { echo "TRR0304 $f is $(cat "$f"), the proofs use $(cat lean-toolchain); fix: pick an Aeneas release that pins core's Lean (AENEAS_RELEASE and lakefile.toml)"; exit 1; }
+          done
+          case "$(sed -n 's/^rev = "\(.*\)"/\1/p' lakefile.toml | head -1)" in
+            "$(sed 's/.*-//' ../../../AENEAS_RELEASE)"*) ;;
+            *) echo "TRR0304 lakefile.toml's Aeneas rev doesn't match AENEAS_RELEASE"; exit 1 ;;
+          esac
+      - name: Prove (and export the manifest)
+        run: |
+          lake build
+          ! grep -n 'sorry' Proof.lean
+          git diff --exit-code -- ../tribrach.manifest.json ../tribrach.graph.json \
+            || { echo "TRR0200 the exported manifest is stale; fix: lake build in examples/counter/lean and commit"; exit 1; }

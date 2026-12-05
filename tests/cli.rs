@@ -1,0 +1,77 @@
+//! The command against a small crate in a temporary directory: a drifted
+//! stamp fails `check` with TRR0201, `stamp -n` lists it, `stamp` fixes it.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn bin() -> Command {
+    Command::new(env!("CARGO_BIN_EXE_tribrach-rust"))
+}
+
+fn fixture(stamp: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("tribrach-rust-cli-{}-{stamp}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src/inner")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo-crate\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/inner/mod.rs"),
+        format!("/// Steps.\n//tribrach:link M.step\n//tribrach:stamp {stamp}\npub fn step(n: u64) -> u64 {{ n }}\n\n//tribrach:link M.other\npub fn other() {{}}\n"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("tribrach.manifest.json"),
+        r#"{"format": "tribrach.manifest.v1", "package": "demo", "links": [
+          {"lean": "M.step", "owner": "tribrach.rust", "symbol": "demo_crate::inner::step", "stamp": "0123456789abcdef"},
+          {"lean": "M.other", "owner": "tribrach.rust", "symbol": "demo_crate::inner::other", "stamp": "2222222222222222"},
+          {"lean": "M.step", "owner": "tribrach.go", "symbol": "example.com/p.Step", "stamp": "0123456789abcdef"}]}"#,
+    )
+    .unwrap();
+    dir
+}
+
+fn run(args: &[&str], dir: &Path) -> (i32, String) {
+    let out = bin().args(args).arg("--crate").arg(dir).output().unwrap();
+    (
+        out.status.code().unwrap(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+    )
+}
+
+#[test]
+fn drift_is_found_and_stamped_deliberately() {
+    let dir = fixture("1111111111111111");
+    let (code, out) = run(&["check"], &dir);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("TRR0201") && out.contains("M.step"), "{out}");
+    assert!(out.contains("TRR0202") && out.contains("M.other"), "{out}");
+
+    let (code, out) = run(&["stamp", "-n"], &dir);
+    assert_eq!(code, 1, "{out}");
+    assert_eq!(out.lines().count(), 2, "{out}");
+
+    assert_eq!(run(&["stamp"], &dir).0, 0);
+    let src = std::fs::read_to_string(dir.join("src/inner/mod.rs")).unwrap();
+    assert!(
+        src.contains("//tribrach:link M.step\n//tribrach:stamp 0123456789abcdef\n"),
+        "{src}"
+    );
+    assert!(
+        src.contains("//tribrach:link M.other\n//tribrach:stamp 2222222222222222\n"),
+        "{src}"
+    );
+    let (code, out) = run(&["check"], &dir);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(run(&["stamp", "-n"], &dir).0, 0);
+}
+
+#[test]
+fn a_matching_stamp_is_not_drift() {
+    let dir = fixture("0123456789abcdef");
+    let (code, out) = run(&["check"], &dir);
+    assert_eq!(code, 1, "{out}"); // M.other is still unstamped
+    assert!(!out.contains("TRR0201"), "{out}");
+}
