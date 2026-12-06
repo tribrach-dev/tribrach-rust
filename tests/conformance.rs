@@ -26,6 +26,8 @@ fn annotations() {
             Some(Ok(Directive::Pure)) => json!({ "directive": "pure" }),
             Some(Ok(Directive::Stamp(s))) => json!({ "directive": "stamp", "stamp": s }),
             Some(Ok(Directive::Step(s))) => json!({ "directive": "step", "step": s }),
+            Some(Ok(Directive::Guard(l))) => json!({ "directive": "guard", "lean": l }),
+            Some(Ok(Directive::Exempt(l))) => json!({ "directive": "exempt", "lean": l }),
         };
         assert_eq!(got, c["expect"], "line {line:?}");
     }
@@ -97,4 +99,45 @@ fn json_numbers_compare_by_value() {
         &json!({"b": [2.0], "a": 1})
     ));
     assert!(!replay::json_eq(&json!(1), &json!("1")));
+}
+
+#[test]
+fn guards() {
+    use tribrach_rust::guard::{self, Func};
+    let doc = load("guards.json");
+    for c in doc["cases"].as_array().unwrap() {
+        let funcs: Vec<Func> = c["functions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                let list = |k: &str| -> Vec<String> {
+                    f[k].as_array()
+                        .map(|a| a.iter().map(|x| x.as_str().unwrap().to_string()).collect())
+                        .unwrap_or_default()
+                };
+                Func {
+                    name: f["name"].as_str().unwrap().to_string(),
+                    calls: list("calls"),
+                    links: list("links"),
+                    guards: list("guards"),
+                    exempt: list("exempt"),
+                }
+            })
+            .collect();
+        let got: Vec<Value> = guard::guards(&funcs).iter().map(|f| f.to_json()).collect();
+        assert_eq!(Value::from(got), c["expect"], "case {}", c["id"]);
+    }
+}
+
+#[test]
+fn calls() {
+    use tribrach_rust::calls::Calls;
+    use tribrach_rust::guard;
+    let doc = load("calls.json");
+    for c in doc["cases"].as_array().unwrap() {
+        let g: Calls = serde_json::from_value(c["calls"].clone()).unwrap();
+        let got: Vec<Value> = guard::check(&g).iter().map(|f| f.to_json()).collect();
+        assert_eq!(Value::from(got), c["expect"], "case {}", c["id"]);
+    }
 }

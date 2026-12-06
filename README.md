@@ -23,6 +23,9 @@ pub fn counter_step(max: u64, op: Op, n: u64) -> u64 { … }
 - `//tribrach:stamp` records the Lean stamp the function was last checked
   against. `tribrach-rust stamp` writes it; don't edit it by hand.
 - `//tribrach:pure` and `//tribrach:step` are read as core defines them.
+- `//tribrach:guard <LeanName>` marks a function that reads data the rule
+  governs; `//tribrach:exempt <LeanName>` excuses one caller of it (say why
+  in the doc comment). See "One rule, every path" below.
 
 Directives go in the comment block directly above the function, with its doc
 comments and attributes. Symbols are paths from the crate root:
@@ -50,7 +53,26 @@ tribrach-rust aeneas [--crate dir] --lean path [--write]
   left any `axiom`: code it couldn't translate, which no proof can see
   inside. `--write` replaces the file.
 
-## Replay
+## One rule, every path
+
+```sh
+tribrach-rust calls [--crate dir] [--out path] [--check]
+```
+
+`calls` lists the crate's functions, their `//tribrach:` comments and the
+crate functions each one calls, in core's `tribrach.calls.v1` format (the same
+format every language's extractor writes, so one checker serves them all).
+With `--check` it also applies core's every-path rule: each function that
+calls a `guard` function directly must reach a function linked to the same
+Lean name through the calls it makes, unless it is linked itself, is a guard
+itself (a wrapper) or is exempt.
+
+Calls are followed statically: paths through `crate`, `self`, `super` and
+`use` imports, `Self::` and `self.method()`, and a method name that only one
+crate function has. Calls through closures, trait objects or function values
+are listed as not followed (TRR0504), since one of them may apply the check.
+Calls into other crates are ignored. Precision is `static-calls`.
+
 
 ```rust
 use tribrach_rust::replay::{assert_vectors, op_name, Harness};
@@ -120,6 +142,11 @@ Every diagnostic names the Lean definition, the reason and the fix.
 | TRR0400 | Vectors can't be read |
 | TRR0401 | Replay: the host state differs from the model's at a step |
 | TRR0402 | Replay: the harness failed (unknown operation, bad state) |
+| TRR0501 | A function reads guarded data without reaching the rule's linked function |
+| TRR0502 | A guard names a Lean definition no function links |
+| TRR0503 | An exemption excuses nothing (a warning) |
+| TRR0504 | Calls the extractor couldn't follow (a note) |
+| TRR0505 | A `guard`/`link`/`exempt` comment can't be read, or two functions share an id |
 
 ## Example
 
@@ -134,10 +161,15 @@ Every diagnostic names the Lean definition, the reason and the fix.
   `Counter.counterStep` for every `u64` input; the wrong version provably
   differs) and `Export.lean` (writes `../tribrach.manifest.json`).
 
+`examples/catalog-trust` is the every-path example: `Catalog::entries` is a
+guard for `CatalogTrust.trusted`, `downloadable` applies `trusted` (linked),
+and `count` is exempt. `calls --check` passes it; CI also drops the check
+from `downloadable` in a copy and expects TRR0501.
+
 `tests/fixtures/untranslatable` is a crate `aeneas` must refuse (TRR0301).
 
 ## Conformance
 
-`conformance/` holds core's `annotations.json`, `drift.json` and
-`replay.json` at the commit in `conformance/CORE_REV`; `cargo test` runs them
+`conformance/` holds core's `annotations.json`, `drift.json`,
+`replay.json`, `guards.json` and `calls.json` at the commit in `conformance/CORE_REV`; `cargo test` runs them
 and CI checks the copy.

@@ -3,6 +3,7 @@
 //!     tribrach-rust check  [--crate dir] [--manifest path]
 //!     tribrach-rust stamp  [--crate dir] [--manifest path] [-n]
 //!     tribrach-rust aeneas [--crate dir] --lean path [--write]
+//!     tribrach-rust calls  [--crate dir] [--out path] [--check]
 //!
 //! `check` reads the `//tribrach:` directives in the crate and compares the
 //! linked functions with the manifest (links and drift). `stamp` writes the
@@ -10,6 +11,10 @@
 //! against the model (vectors replayed or the proof rebuilt); with -n it only
 //! lists stale stamps. `aeneas` regenerates the crate's Lean with Charon +
 //! Aeneas and fails if the committed file differs or contains axioms.
+//! `calls` writes the crate's call graph (core's tribrach.calls.v1) for the
+//! every-path check; with --check it also reports the findings: a function
+//! that reads data a `//tribrach:guard` marks without reaching the function
+//! linked to its rule.
 //! Exit codes: 0 clean, 1 findings, 2 usage or I/O errors.
 
 use std::path::{Path, PathBuf};
@@ -19,7 +24,7 @@ use tribrach_rust::manifest::Manifest;
 use tribrach_rust::{aeneas, scan, OWNER};
 
 const USAGE: &str =
-    "usage: tribrach-rust check|stamp|aeneas [--crate dir] [--manifest path] [--lean path] [-n] [--write]";
+    "usage: tribrach-rust check|stamp|aeneas|calls [--crate dir] [--manifest path] [--lean path] [--out path] [-n] [--write] [--check]";
 
 struct Args {
     cmd: String,
@@ -28,6 +33,8 @@ struct Args {
     lean: Option<PathBuf>,
     dry_run: bool,
     write: bool,
+    out: Option<PathBuf>,
+    check: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -40,6 +47,8 @@ fn parse_args() -> Result<Args, String> {
         lean: None,
         dry_run: false,
         write: false,
+        out: None,
+        check: false,
     };
     while let Some(x) = it.next() {
         match x.as_str() {
@@ -48,6 +57,8 @@ fn parse_args() -> Result<Args, String> {
             "--lean" => a.lean = Some(it.next().ok_or(USAGE)?.into()),
             "-n" => a.dry_run = true,
             "--write" => a.write = true,
+            "--out" => a.out = Some(it.next().ok_or(USAGE)?.into()),
+            "--check" => a.check = true,
             _ => return Err(format!("unknown argument {x:?}\n{USAGE}")),
         }
     }
@@ -186,6 +197,68 @@ fn run_aeneas(a: &Args) -> Result<bool, String> {
     Ok(problems.is_empty())
 }
 
+fn calls(a: &Args) -> Result<bool, String> {
+    use tribrach_rust::guard::{self, Finding};
+    let g = tribrach_rust::calls::extract(&a.krate)?;
+    let text = serde_json::to_string_pretty(&g).map_err(|e| e.to_string())? + "\n";
+    match &a.out {
+        Some(p) => std::fs::write(p, &text).map_err(|e| format!("{}: {e}", p.display()))?,
+        None if !a.check => print!("{text}"),
+        None => {}
+    }
+    if !a.check {
+        return Ok(true);
+    }
+    let at: std::collections::BTreeMap<&str, String> = g
+        .functions
+        .iter()
+        .map(|f| (f.id.as_str(), format!("{}:{}", f.file, f.line)))
+        .collect();
+    let w = |id: &str| {
+        at.get(id)
+            .map(|l| format!("{l}: {id}"))
+            .unwrap_or_else(|| id.to_string())
+    };
+    let mut clean = true;
+    for f in guard::check(&g) {
+        let msg = match &f {
+            Finding::Unguarded { caller, source, lean } => {
+                clean = false;
+                format!("TRR0501 {} reads {source} (guard {lean}) without reaching a function linked to {lean}; fix: apply the shared check on this path, or mark it //tribrach:exempt {lean} and say why", w(caller))
+            }
+            Finding::NoPredicate { lean } => {
+                clean = false;
+                format!("TRR0502 a guard names {lean} but no function links it; fix: mark the function that applies the rule //tribrach:link {lean}")
+            }
+            Finding::ExemptUnused { caller, lean } => {
+                format!("TRR0503 {} is exempt from {lean} but reads nothing it guards; fix: remove the //tribrach:exempt line", w(caller))
+            }
+            Finding::NotFollowed { caller, count } => {
+                format!(
+                    "TRR0504 {} has {count} call(s) the extractor couldn't follow; one may apply the check",
+                    w(caller)
+                )
+            }
+            Finding::BadAnnotation { function, text, error } => {
+                clean = false;
+                format!("TRR0505 {}: //{text} can't be read ({error}); fix: //tribrach:guard, link or exempt with one Lean name", w(function))
+            }
+            Finding::DuplicateId { function } => {
+                clean = false;
+                format!("TRR0505 two functions have the id {function}; fix: report it (inline modules may collide with files)")
+            }
+        };
+        println!("{msg}");
+    }
+    if clean {
+        println!(
+            "ok: every path that reads guarded data applies its rule ({} functions)",
+            g.functions.len()
+        );
+    }
+    Ok(clean)
+}
+
 fn main() -> ExitCode {
     let a = match parse_args() {
         Ok(a) => a,
@@ -198,6 +271,7 @@ fn main() -> ExitCode {
         "check" => check(&a),
         "stamp" => stamp(&a),
         "aeneas" => run_aeneas(&a),
+        "calls" => calls(&a),
         _ => Err(USAGE.to_string()),
     };
     match r {

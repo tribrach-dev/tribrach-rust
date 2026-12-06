@@ -61,7 +61,7 @@ pub fn crate_name(root: &Path) -> Result<String, String> {
 }
 
 /// The module path of a source file relative to `src/`.
-fn module_path(rel: &Path) -> Vec<String> {
+pub(crate) fn module_path(rel: &Path) -> Vec<String> {
     let mut parts: Vec<String> = rel.iter().map(|p| p.to_string_lossy().into_owned()).collect();
     if let Some(last) = parts.pop() {
         let stem = last.trim_end_matches(".rs");
@@ -72,7 +72,7 @@ fn module_path(rel: &Path) -> Vec<String> {
     parts
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+pub(crate) fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
     entries.sort();
@@ -196,7 +196,7 @@ pub fn scan_file(text: &str, module: &[String], file: &Path, scan: &mut Scan) {
                     "TRR0101",
                     n,
                     format!(
-                        "can't read the directive ({}): `{}`; fix it to one of link, pure, stamp, step",
+                        "can't read the directive ({}): `{}`; fix it to one of link, pure, stamp, step, guard, exempt",
                         p.name(),
                         line
                     ),
@@ -220,7 +220,7 @@ pub fn scan_file(text: &str, module: &[String], file: &Path, scan: &mut Scan) {
                             }
                         }
                         Directive::Stamp(s) => p.stamp = Some((s, n)),
-                        Directive::Pure | Directive::Step(_) => {}
+                        Directive::Pure | Directive::Step(_) | Directive::Guard(_) | Directive::Exempt(_) => {}
                     }
                 }
             }

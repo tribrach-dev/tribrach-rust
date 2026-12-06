@@ -22,7 +22,7 @@ jobs:
         run: |
           git clone -q --filter=blob:none https://github.com/tribrach-dev/tribrach "$RUNNER_TEMP/core"
           git -C "$RUNNER_TEMP/core" checkout -q "$(cat conformance/CORE_REV)"
-          for f in annotations drift replay; do
+          for f in annotations drift replay guards calls; do
             diff -u "$RUNNER_TEMP/core/tests/conformance/$f.json" "conformance/$f.json" \
               || { echo "TRR0001 conformance/$f.json differs from core at CORE_REV; fix: copy it from core and update CORE_REV"; exit 1; }
           done
@@ -30,6 +30,19 @@ jobs:
         run: |
           cargo run -q --bin tribrach-rust -- check --crate examples/counter
           cargo run -q --bin tribrach-rust -- stamp -n --crate examples/counter
+      - name: Every path applies the rule (catalog-trust)
+        run: cargo run -q --bin tribrach-rust -- calls --check --crate examples/catalog-trust
+      - name: A path that skips the check is found (expected failure)
+        run: |
+          cp -r examples/catalog-trust "$RUNNER_TEMP/forgets"
+          sed -i 's/filter(|e| trusted(e))/filter(|_| true)/' "$RUNNER_TEMP/forgets/src/lib.rs"
+          set +e
+          cargo run -q --bin tribrach-rust -- calls --check --crate "$RUNNER_TEMP/forgets" > "$RUNNER_TEMP/forgets.txt"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/forgets.txt"
+          test "$code" = 1 && grep -q TRR0501 "$RUNNER_TEMP/forgets.txt" \
+            || { echo "expected exit 1 with TRR0501, got $code"; exit 1; }
 
   aeneas:
     runs-on: ubuntu-latest
