@@ -6,6 +6,8 @@ pub enum Directive {
     Pure,
     Stamp(String),
     Step(String),
+    Guard(String),
+    Exempt(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +73,7 @@ pub fn parse(line: &str) -> Option<Result<Directive, Problem>> {
     let words = split_args(rest);
     let (name, args) = (words[0].as_str(), &words[1..]);
     let arity = match name {
-        "link" | "stamp" | "step" => 1,
+        "link" | "stamp" | "step" | "guard" | "exempt" => 1,
         "pure" => 0,
         _ => return Some(Err(Problem::UnknownDirective)),
     };
@@ -83,6 +85,8 @@ pub fn parse(line: &str) -> Option<Result<Directive, Problem>> {
     }
     Some(match name {
         "link" => Ok(Directive::Link(args[0].clone())),
+        "guard" => Ok(Directive::Guard(args[0].clone())),
+        "exempt" => Ok(Directive::Exempt(args[0].clone())),
         "stamp" if is_stamp(&args[0]) => Ok(Directive::Stamp(args[0].clone())),
         "stamp" => Err(Problem::BadStamp),
         "step" => match args[0].as_str() {
