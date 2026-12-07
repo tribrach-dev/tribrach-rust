@@ -151,3 +151,40 @@ fn an_exemption_that_excuses_nothing() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("TRR0503") && out.contains("Catalog::new"), "{out}");
 }
+
+fn surface_crate(tag: &str, body: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("tribrach-rust-surface-{}-{tag}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"surface\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/lib.rs"), body).unwrap();
+    dir
+}
+
+const LINKED: &str = "//tribrach:link Refund.decide\npub fn decide(n: u64) -> u64 { n }\n\n";
+
+#[test]
+fn every_public_function_bound() {
+    let dir = surface_crate(
+        "bound",
+        &format!("{LINKED}fn helper() {{}}\npub(crate) fn inside() {{}}\npub struct S;\nimpl Clone for S {{ fn clone(&self) -> S {{ S }} }}\n//tribrach:exempt Refund.decide\npub fn version() -> u32 {{ 1 }}\n"),
+    );
+    let (code, out) = run(&["calls", "--check"], &dir);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("TRR0503"), "{out}");
+}
+
+#[test]
+fn a_new_public_function_is_unbound() {
+    let dir = surface_crate(
+        "unbound",
+        &format!("{LINKED}pub struct Admin;\nimpl Admin {{\n    pub fn refund_now(&self, n: u64) -> u64 {{ decide(n) }}\n}}\n"),
+    );
+    let (code, out) = run(&["calls", "--check"], &dir);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("TRR0506") && out.contains("Admin::refund_now"), "{out}");
+}

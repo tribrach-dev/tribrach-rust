@@ -41,6 +41,9 @@ pub struct Function {
     pub id: String,
     pub file: String,
     pub line: usize,
+    /// `pub` with no restriction: visible outside the crate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public: Option<bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub annotations: Vec<Annotation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -70,6 +73,7 @@ struct Found {
     symbol: String,
     file: String,
     line: usize,
+    public: bool,
     annotations: Vec<Annotation>,
     module: Vec<String>,
     impl_type: Option<String>,
@@ -144,6 +148,7 @@ pub fn extract(root: &Path) -> Result<Calls, String> {
             id,
             file: f.file.clone(),
             line: f.line,
+            public: Some(f.public),
             annotations: f.annotations.clone(),
             calls: v.calls.into_iter().collect(),
         });
@@ -270,24 +275,29 @@ fn collect(
         }
     }
     imports_by_module.entry(module.to_vec()).or_default();
-    let mut add =
-        |name: String, attrs: &[syn::Attribute], fn_line: usize, impl_type: Option<String>, body: &syn::Block| {
-            let mut sym = module.to_vec();
-            if let Some(t) = &impl_type {
-                sym.push(t.clone());
-            }
-            sym.push(name);
-            let _ = attrs;
-            found.push(Found {
-                symbol: sym.join("::"),
-                file: fi.rel.clone(),
-                line: fn_line,
-                annotations: annotations_above(fi.text, fn_line),
-                module: module.to_vec(),
-                impl_type,
-                body: body.clone(),
-            });
-        };
+    let mut add = |name: String,
+                   attrs: &[syn::Attribute],
+                   fn_line: usize,
+                   public: bool,
+                   impl_type: Option<String>,
+                   body: &syn::Block| {
+        let mut sym = module.to_vec();
+        if let Some(t) = &impl_type {
+            sym.push(t.clone());
+        }
+        sym.push(name);
+        let _ = attrs;
+        found.push(Found {
+            symbol: sym.join("::"),
+            file: fi.rel.clone(),
+            line: fn_line,
+            public,
+            annotations: annotations_above(fi.text, fn_line),
+            module: module.to_vec(),
+            impl_type,
+            body: body.clone(),
+        });
+    };
     let mut nested = Vec::new();
     for item in items {
         match item {
@@ -295,17 +305,22 @@ fn collect(
                 f.sig.ident.to_string(),
                 &f.attrs,
                 f.sig.fn_token.span.start().line,
+                matches!(f.vis, syn::Visibility::Public(_)),
                 None,
                 &f.block,
             ),
             syn::Item::Impl(i) => {
                 let Some(t) = type_name(&i.self_ty) else { continue };
+                // A trait impl's methods are as visible as the trait; only
+                // inherent `pub fn` methods count as public here.
+                let inherent = i.trait_.is_none();
                 for ii in &i.items {
                     if let syn::ImplItem::Fn(m) = ii {
                         add(
                             m.sig.ident.to_string(),
                             &m.attrs,
                             m.sig.fn_token.span.start().line,
+                            inherent && matches!(m.vis, syn::Visibility::Public(_)),
                             Some(t.clone()),
                             &m.block,
                         );
