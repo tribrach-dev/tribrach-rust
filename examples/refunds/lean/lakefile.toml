@@ -1,0 +1,30 @@
+name = "refunds-rs-proof"
+defaultTargets = ["RefundsRs", "Proof", "Export"]
+
+# Aeneas's Lean library, at the release in AENEAS_RELEASE (its binaries made
+# RefundsRs.lean). It pins the same Lean as Tribrach core.
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+rev = "bdd300bddcc9704c6c46273d38478ed30af1c5f3"
+subDir = "backends/lean"
+
+# The refund rules and the agreed decision from Tribrach core's examples
+# (brings Tribrach itself).
+[[require]]
+name = "rule-conflicts"
+git = "https://github.com/tribrach-dev/tribrach"
+rev = "e20955a078f14a277ade3ff45e55af1a86636613"
+subDir = "examples/rule-conflicts"
+
+# Generated from ../src by `tribrach-rust aeneas`; never edit.
+[[lean_lib]]
+name = "RefundsRs"
+
+# step equals Refunds.agreedStep; returned equals Refunds.returned.
+[[lean_lib]]
+name = "Proof"
+
+# Writes ../tribrach.manifest.json (see #tribrach_export).
+[[lean_lib]]
+name = "Export"

@@ -43,6 +43,29 @@ jobs:
           cat "$RUNNER_TEMP/forgets.txt"
           test "$code" = 1 && grep -q TRR0501 "$RUNNER_TEMP/forgets.txt" \
             || { echo "expected exit 1 with TRR0501, got $code"; exit 1; }
+      - name: Refunds links, stamps, guards and public surface
+        run: |
+          cargo run -q --bin tribrach-rust -- check --crate examples/refunds
+          cargo run -q --bin tribrach-rust -- stamp -n --crate examples/refunds
+          cargo run -q --bin tribrach-rust -- calls --check --crate examples/refunds
+      - name: Refund shortcuts are found (expected failures)
+        run: |
+          expect() {  # expect CODE DIR
+            set +e
+            cargo run -q --bin tribrach-rust -- calls --check --crate "$2" > "$2.txt"
+            code=$?
+            set -e
+            cat "$2.txt"
+            test "$code" = 1 && grep -q "$1" "$2.txt" || { echo "expected exit 1 with $1, got $code"; exit 1; }
+          }
+          # An admin shortcut that moves money without the decision.
+          cp -r examples/refunds "$RUNNER_TEMP/admin"
+          sed -i 's|    /// Opens a new, unpaid payment|    pub fn refund_now(\&mut self, id: usize) {\n        self.network.reverse(id);\n    }\n\n    /// Opens a new, unpaid payment|' "$RUNNER_TEMP/admin/src/desk.rs"
+          expect TRR0501 "$RUNNER_TEMP/admin"
+          # A new public helper next to the decision that no rule covers.
+          cp -r examples/refunds "$RUNNER_TEMP/helper"
+          printf '\n/// Refunds straight away.\npub fn quick_refund(p: Payment) -> Payment {\n    step(Op::Refund, p)\n}\n' >> "$RUNNER_TEMP/helper/src/lib.rs"
+          expect TRR0506 "$RUNNER_TEMP/helper"
 
   aeneas:
     runs-on: ubuntu-latest
@@ -57,7 +80,9 @@ jobs:
           channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNNER_TEMP/aeneas/rust-toolchain")
           rustup toolchain install "$channel" --profile minimal -c rustc-dev,llvm-tools,rust-src
       - name: Generated Lean is current and has no axioms
-        run: cargo run -q --bin tribrach-rust -- aeneas --crate examples/counter --lean examples/counter/lean/CounterRs.lean
+        run: |
+          cargo run -q --bin tribrach-rust -- aeneas --crate examples/counter --lean examples/counter/lean/CounterRs.lean
+          cargo run -q --bin tribrach-rust -- aeneas --crate examples/refunds --lean examples/refunds/lean/RefundsRs.lean
       - name: Untranslatable code is refused (expected failure)
         run: |
           set +e
@@ -70,9 +95,16 @@ jobs:
 
   proof:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - example: counter
+            core: counter
+          - example: refunds
+            core: rule-conflicts
     defaults:
       run:
-        working-directory: examples/counter/lean
+        working-directory: examples/${{ matrix.example }}/lean
     steps:
       - uses: actions/checkout@v4
       - name: Install elan
@@ -83,7 +115,7 @@ jobs:
         run: lake exe cache get
       - name: One Lean for Aeneas, Tribrach and the proofs
         run: |
-          for f in .lake/packages/aeneas/backends/lean/lean-toolchain .lake/packages/counter/lean-toolchain; do
+          for f in .lake/packages/aeneas/backends/lean/lean-toolchain .lake/packages/${{ matrix.core }}/lean-toolchain; do
             [ "$(cat lean-toolchain)" = "$(cat "$f")" ] || { echo "TRR0304 $f is $(cat "$f"), the proofs use $(cat lean-toolchain); fix: pick an Aeneas release that pins core's Lean (AENEAS_RELEASE and lakefile.toml)"; exit 1; }
           done
           case "$(sed -n 's/^rev = "\(.*\)"/\1/p' lakefile.toml | head -1)" in
@@ -95,4 +127,22 @@ jobs:
           lake build
           ! grep -n 'sorry' Proof.lean
           git diff --exit-code -- ../tribrach.manifest.json ../tribrach.graph.json \
-            || { echo "TRR0200 the exported manifest is stale; fix: lake build in examples/counter/lean and commit"; exit 1; }
+            || { echo "TRR0200 the exported manifest is stale; fix: lake build in examples/${{ matrix.example }}/lean and commit"; exit 1; }
+      - name: Install Charon + Aeneas for the negative proof
+        if: matrix.example == 'refunds'
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/aeneas"
+          curl -sSfL "https://github.com/AeneasVerif/aeneas/releases/download/$(cat AENEAS_RELEASE)/aeneas-linux-x86_64.tar.gz" \
+            | tar xz -C "$RUNNER_TEMP/aeneas"
+          echo "$RUNNER_TEMP/aeneas" >> "$GITHUB_PATH"
+          channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$RUNNER_TEMP/aeneas/rust-toolchain")
+          rustup toolchain install "$channel" --profile minimal -c rustc-dev,llvm-tools,rust-src
+      - name: A refund that reverses a settled payment can't be proved (expected failure)
+        if: matrix.example == 'refunds'
+        run: |
+          sed -i 's/Payment { credited: true, ..p }/Payment { reversed: true, ..p }/' ../src/lib.rs
+          git diff --stat -- ../src/lib.rs | grep -q lib.rs || { echo "the edit didn't apply"; exit 1; }
+          (cd ../../.. && cargo run -q --bin tribrach-rust -- aeneas --crate examples/refunds --lean examples/refunds/lean/RefundsRs.lean --write)
+          if lake build Proof; then echo "the wrong refund must not prove"; exit 1; fi
+          git checkout -- ../src/lib.rs RefundsRs.lean
