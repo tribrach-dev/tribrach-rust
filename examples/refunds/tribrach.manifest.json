@@ -1,0 +1,11 @@
+{"package": "refunds-rs",
+ "links":
+ [{"symbol": "refunds_rs::step",
+   "stamp": "a87fb47e5b11e8c4",
+   "owner": "tribrach.rust",
+   "lean": "Refunds.agreedStep"},
+  {"symbol": "refunds_rs::returned",
+   "stamp": "290a936995dbbd9f",
+   "owner": "tribrach.rust",
+   "lean": "Refunds.returned"}],
+ "format": "tribrach.manifest.v1"}

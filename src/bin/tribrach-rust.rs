@@ -243,6 +243,10 @@ fn calls(a: &Args) -> Result<bool, String> {
                 clean = false;
                 format!("TRR0505 {}: //{text} can't be read ({error}); fix: //tribrach:guard, link or exempt with one Lean name", w(function))
             }
+            Finding::UnboundPublic { function, .. } => {
+                clean = false;
+                format!("TRR0506 {} is public next to linked code but no rule covers it, so replay never runs it; fix: //tribrach:link it to the Lean definition it should equal, or //tribrach:exempt a rule linked in this file and say why", w(function))
+            }
             Finding::DuplicateId { function } => {
                 clean = false;
                 format!("TRR0505 two functions have the id {function}; fix: report it (inline modules may collide with files)")

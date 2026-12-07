@@ -37,6 +37,10 @@ pub enum Finding {
         caller: String,
         count: usize,
     },
+    UnboundPublic {
+        function: String,
+        file: String,
+    },
     Unguarded {
         caller: String,
         source: String,
@@ -52,6 +56,7 @@ impl Finding {
             Finding::ExemptUnused { .. } => "exempt-unused",
             Finding::NoPredicate { .. } => "no-predicate",
             Finding::NotFollowed { .. } => "not-followed",
+            Finding::UnboundPublic { .. } => "unbound-public",
             Finding::Unguarded { .. } => "unguarded",
         }
     }
@@ -66,6 +71,9 @@ impl Finding {
             Finding::ExemptUnused { caller, lean } => json!({"code": "exempt-unused", "caller": caller, "lean": lean}),
             Finding::NoPredicate { lean } => json!({"code": "no-predicate", "lean": lean}),
             Finding::NotFollowed { caller, count } => json!({"code": "not-followed", "caller": caller, "count": count}),
+            Finding::UnboundPublic { function, file } => {
+                json!({"code": "unbound-public", "function": function, "file": file})
+            }
             Finding::Unguarded { caller, source, lean } => {
                 json!({"code": "unguarded", "caller": caller, "source": source, "lean": lean})
             }
@@ -80,6 +88,7 @@ impl Finding {
             Finding::ExemptUnused { caller, lean } => (self.code(), s(caller), s(""), s(lean), s("")),
             Finding::NoPredicate { lean } => (self.code(), s(""), s(""), s(lean), s("")),
             Finding::NotFollowed { caller, .. } => (self.code(), s(caller), s(""), s(""), s("")),
+            Finding::UnboundPublic { function, .. } => (self.code(), s(function), s(""), s(""), s("")),
             Finding::Unguarded { caller, source, lean } => (self.code(), s(caller), s(source), s(lean), s("")),
         }
     }
@@ -177,7 +186,43 @@ pub fn check(doc: &Calls) -> Vec<Finding> {
         }
         funcs.push(g);
     }
-    let found = guards(&funcs);
+    // Every public function is bound: in a file holding a linked function,
+    // each public function is linked or exempt from a rule linked there.
+    let by_id: BTreeMap<&str, &Func> = funcs.iter().map(|g| (g.name.as_str(), g)).collect();
+    let mut linked_in: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
+    for f in &doc.functions {
+        if let Some(g) = by_id.get(f.id.as_str()) {
+            linked_in
+                .entry(f.file.as_str())
+                .or_default()
+                .extend(g.links.iter().cloned());
+        }
+    }
+    let mut surface_exempt: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut seen_surface = BTreeSet::new();
+    for f in &doc.functions {
+        if !seen_surface.insert(f.id.as_str()) || f.public != Some(true) {
+            continue;
+        }
+        let Some(g) = by_id.get(f.id.as_str()) else { continue };
+        let rules = linked_in.get(f.file.as_str()).cloned().unwrap_or_default();
+        if rules.is_empty() || !g.links.is_empty() {
+            continue;
+        }
+        let used: Vec<&String> = g.exempt.iter().filter(|x| rules.contains(*x)).collect();
+        if used.is_empty() {
+            out.push(Finding::UnboundPublic {
+                function: f.id.clone(),
+                file: f.file.clone(),
+            });
+        } else {
+            surface_exempt.extend(used.into_iter().map(|x| (f.id.clone(), x.clone())));
+        }
+    }
+    let found: Vec<Finding> = guards(&funcs)
+        .into_iter()
+        .filter(|f| !matches!(f, Finding::ExemptUnused { caller, lean } if surface_exempt.contains(&(caller.clone(), lean.clone()))))
+        .collect();
     let mut unresolved: BTreeMap<&str, usize> = BTreeMap::new();
     for u in &doc.unresolved {
         *unresolved.entry(u.from.as_str()).or_default() += 1;

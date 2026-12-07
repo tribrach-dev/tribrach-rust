@@ -73,6 +73,13 @@ crate function has. Calls through closures, trait objects or function values
 are listed as not followed (TRR0504), since one of them may apply the check.
 Calls into other crates are ignored. Precision is `static-calls`.
 
+It also applies core's rule that every public function is bound. In a file
+that holds a linked function, each public function (a bare `pub fn`, or a
+`pub fn` in an inherent `impl`) must be linked itself, or exempt from a rule
+linked in that file (TRR0506). Calling the linked function is not enough,
+because replay only runs linked functions. `pub(crate)`, private functions
+and trait-impl methods are not public here.
+
 
 ```rust
 use tribrach_rust::replay::{assert_vectors, op_name, Harness};
@@ -147,6 +154,7 @@ Every diagnostic names the Lean definition, the reason and the fix.
 | TRR0503 | An exemption excuses nothing (a warning) |
 | TRR0504 | Calls the extractor couldn't follow (a note) |
 | TRR0505 | A `guard`/`link`/`exempt` comment can't be read, or two functions share an id |
+| TRR0506 | A public function sits next to linked code but no rule covers it |
 
 ## Example
 
