@@ -6,7 +6,7 @@
    "subDir": "examples/rule-conflicts",
    "scope": "",
    "rev": "e20955a078f14a277ade3ff45e55af1a86636613",
-   "name": "rule-conflicts",
+   "name": "«rule-conflicts»",
    "manifestFile": "lake-manifest.json",
    "inputRev": "e20955a078f14a277ade3ff45e55af1a86636613",
    "inherited": false,
