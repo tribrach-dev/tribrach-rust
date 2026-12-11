@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The clock row of the Aeneas stress grid, mirroring tribrach-go's
+"""The Aeneas stress grid, mirroring tribrach-go's
 analyzer/GRID.md and tribrach-swift's GRID.md.
 
 Rust has no purity checker: a linked function is proved, so Charon + Aeneas
@@ -24,7 +24,8 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent.parent
 GRID = ROOT / "tests" / "grid"
-ROWS = [("clock", "clock")]
+ROWS = [("clock", "clock"), ("randomness", "random"), ("I/O", "io"), ("shared state", "state"),
+        ("concurrency", "conc"), ("map order", "maporder")]
 BIN = ROOT / "target" / "debug" / "tribrach-rust"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
