@@ -33,3 +33,69 @@ pure but refused (the price of the provable subset). **quiet**: pure and accepte
 | global set from the clock | `17_open_since_start.rs` | caught (Aeneas: Arrow types are not supported yet) |
 | shadowed name | `18_open_shadowed.rs` | quiet |
 | pure loop over a slice (plain code, for scale) | `19_open_loop.rs` | quiet |
+
+## randomness
+
+2 caught, 0 gaps, 1 false alarms, 2 quiet.
+
+| Column | Case | Result |
+|---|---|---|
+| hasher with a random seed | `01_random_state.rs` | caught (axioms: `U64`, `core.hash.BuildHasher.hash_one.default`, `std.hash.random.DefaultHasher` …) |
+| hasher with fixed keys | `02_default_hasher.rs` | false alarm (axioms: `core.hash.Hasher.write_u64.default`, `std.hash.random.DefaultHasher`, `std.hash.random.DefaultHasher.new`) |
+| random value passed in | `03_roll_given.rs` | quiet |
+| address as entropy | `04_address_entropy.rs` | caught (Aeneas: Unsupported operation: &raw const (*_3)) |
+| seeded generator passed in | `05_seeded_lcg.rs` | quiet |
+
+## I/O
+
+4 caught, 1 gaps, 1 false alarms, 1 quiet.
+
+| Column | Case | Result |
+|---|---|---|
+| printing | `01_print.rs` | gap |
+| environment variable | `02_env_var.rs` | caught (axioms: `Shared0T`, `Str`, `alloc.string.String.len` …) |
+| reading a file | `03_read_file.rs` | caught (axioms: `Shared0T`, `Str`, `alloc.string.String.len` …) |
+| formatting into a string | `04_format_string.rs` | false alarm (axioms: `alloc.fmt.format`, `core.hint.must_use`) |
+| data passed in | `05_total_given.rs` | quiet |
+| command-line arguments | `06_args.rs` | caught (axioms: `core.iter.traits.iterator.Iterator.count.default`, `std.env.Args`) |
+| printing on one branch | `07_log_on_error.rs` | caught (axioms: `std.io.stdio._eprint`) |
+
+## shared state
+
+6 caught, 0 gaps, 0 false alarms, 3 quiet.
+
+| Column | Case | Result |
+|---|---|---|
+| static mut write | `01_static_mut.rs` | caught (Aeneas: Unexpected access to a global) |
+| atomic counter | `02_atomic_static.rs` | caught (axioms: `core.sync.atomic.Atomic`, `core.sync.atomic.AtomicU64Align8U64.fetch_add`, `core.sync.atomic.AtomicU64Align8U64.new` …) |
+| const table | `03_const_table.rs` | quiet |
+| immutable static table | `04_static_table.rs` | quiet |
+| thread-local cell | `05_thread_local.rs` | caught (Aeneas: We don't support arrow types with locally quantified regions) |
+| write through &mut (in the signature) | `06_mut_param.rs` | quiet |
+| write through a shared Cell | `07_cell_param.rs` | caught (axioms: `core.cell.Cell`, `core.cell.Cell.get`, `core.cell.Cell.set`) |
+| lazily set static | `08_once_lock.rs` | caught (axioms: `std.sync.once_lock.OnceLock`, `std.sync.once_lock.OnceLock.get_or_init`, `std.sync.once_lock.OnceLock.new`) |
+| RefCell write behind a shared reference | `09_refcell.rs` | caught (axioms: `core.cell.Ref`, `core.cell.RefCell`, `core.cell.RefCell.borrow` …) |
+
+## concurrency
+
+3 caught, 0 gaps, 1 false alarms, 1 quiet.
+
+| Column | Case | Result |
+|---|---|---|
+| thread | `01_spawn.rs` | caught (axioms: `Box`, `P`, `core.any.TypeId` …) |
+| channel | `02_channel.rs` | caught (axioms: `std.sync.mpsc.Receiver`, `std.sync.mpsc.Receiver.recv`, `std.sync.mpsc.RecvError` …) |
+| lock | `03_mutex.rs` | caught (axioms: `std.sync.poison.PoisonError`, `std.sync.poison.mutex.Mutex`, `std.sync.poison.mutex.Mutex.lock` …) |
+| sequential loop | `04_sequential.rs` | quiet |
+| shared ownership, read only | `05_arc_read.rs` | false alarm (axioms: `alloc.rcs.arc.Arc`) |
+
+## map order
+
+2 caught, 0 gaps, 2 false alarms, 1 quiet.
+
+| Column | Case | Result |
+|---|---|---|
+| map iteration into a list | `01_hashmap_collect.rs` | caught (Aeneas: ) |
+| order-free map loop | `02_hashmap_sum.rs` | false alarm (axioms: `std.collections.hash.map.HashMap`, `std.collections.hash.map.HashMap.values`, `std.collections.hash.map.Values` …) |
+| ordered map | `03_btreemap_collect.rs` | false alarm (Aeneas: ) |
+| sorted pairs passed in | `04_sorted_pairs.rs` | quiet |
+| first element of a set | `05_hashset_first.rs` | caught (axioms: `core.option.OptionShared0T.copied`, `std.collections.hash.set.HashSet`, `std.collections.hash.set.HashSet.iter` …) |

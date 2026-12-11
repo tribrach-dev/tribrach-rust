@@ -126,11 +126,15 @@ fixed-width arithmetic either states a bound or uses arithmetic that can't
 overflow.
 
 [`tests/grid/GRID.md`](tests/grid/GRID.md) is the stress grid shared with
-tribrach-go and tribrach-swift: one small crate per way of reaching the clock
-(directly, an alias, a closure, a function value, a trait, a global, …), each
-labelled pure or impure, translated by Charon + Aeneas. Today every impure
-case is refused; the price is three pure cases that are refused too
-(function pointers, `dyn` trait calls, a struct field holding a function).
+tribrach-go and tribrach-swift: one small crate per way of reaching an effect
+(the clock, randomness, I/O, shared state, concurrency, map order), each
+labelled pure or impure, translated by Charon + Aeneas. Almost every impure
+case is refused. The one gap is printing: Aeneas's standard library models
+`println!` as a step with no result, so it translates (while `eprintln!` is
+left as an axiom). The price is pure cases that are refused too: function
+pointers, `dyn` trait calls, a struct field holding a function, `format!`,
+`Arc`, `DefaultHasher` and any `HashMap` or `BTreeMap` use. Writes through
+`&mut` are not effects here, since Aeneas returns the new value.
 `tests/grid/grid.py` regenerates it and CI checks it.
 
 ## Diagnostics
