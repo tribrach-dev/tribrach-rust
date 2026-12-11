@@ -125,6 +125,14 @@ it. Integer overflow panics in Rust and fails in Aeneas, so a proof over
 fixed-width arithmetic either states a bound or uses arithmetic that can't
 overflow.
 
+[`tests/grid/GRID.md`](tests/grid/GRID.md) is the stress grid shared with
+tribrach-go and tribrach-swift: one small crate per way of reaching the clock
+(directly, an alias, a closure, a function value, a trait, a global, …), each
+labelled pure or impure, translated by Charon + Aeneas. Today every impure
+case is refused; the price is three pure cases that are refused too
+(function pointers, `dyn` trait calls, a struct field holding a function).
+`tests/grid/grid.py` regenerates it and CI checks it.
+
 ## Diagnostics
 
 Every diagnostic names the Lean definition, the reason and the fix.
@@ -146,6 +154,7 @@ Every diagnostic names the Lean definition, the reason and the fix.
 | TRR0302 | The committed generated Lean is not what Aeneas makes today |
 | TRR0303 | Charon or Aeneas can't run or failed |
 | TRR0304 | Aeneas, core and the proofs don't use one Lean version |
+| TRR0601 | `tests/grid/GRID.md` is out of date with what Aeneas accepts |
 | TRR0400 | Vectors can't be read |
 | TRR0401 | Replay: the host state differs from the model's at a step |
 | TRR0402 | Replay: the harness failed (unknown operation, bad state) |

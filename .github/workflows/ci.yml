@@ -83,6 +83,10 @@ jobs:
         run: |
           cargo run -q --bin tribrach-rust -- aeneas --crate examples/counter --lean examples/counter/lean/CounterRs.lean
           cargo run -q --bin tribrach-rust -- aeneas --crate examples/refunds --lean examples/refunds/lean/RefundsRs.lean
+      - name: Stress grid (tests/grid/GRID.md matches what Aeneas accepts and refuses)
+        run: |
+          cargo build -q --bin tribrach-rust
+          python3 tests/grid/grid.py
       - name: Untranslatable code is refused (expected failure)
         run: |
           set +e
